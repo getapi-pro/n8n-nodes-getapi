@@ -23,13 +23,11 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run lint
-      - name: Publish with npm Trusted Publishing (OIDC) or NPM_TOKEN
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Ensure npm >= 11.5.1 for Trusted Publishing (OIDC)
         run: |
-          if [ -n "$NPM_TOKEN" ]; then
-            echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > ~/.npmrc
-            npm publish --provenance --access public
-          else
-            npm publish --provenance --access public
-          fi
+          npm --version
+          npm install -g npm@latest
+          npm --version
+
+      - name: Publish package to npm via Trusted Publishing (OIDC)
+        run: npm publish --provenance --access public
