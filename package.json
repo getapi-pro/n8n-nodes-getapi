@@ -1,5 +1,5 @@
 {
-	"name": "n8n-nodes-getapi",
+	"name": "n8n-nodes-getapi-pro",
 	"version": "0.1.0",
 	"description": "Official n8n community node for GetAPI (getapi.pro): OpenAI/Anthropic/Gemini LLM endpoints, Nano Banana & Qwen image generation, and Seedance/Kling/Wan/MiniMax async video workflows.",
 	"keywords": [

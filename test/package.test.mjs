@@ -23,7 +23,7 @@ function createMockContext(params, responses) {
 		}),
 		getNodeParameter: (name, _itemIndex, fallback) =>
 			Object.prototype.hasOwnProperty.call(params, name) ? params[name] : fallback,
-		getNode: () => ({ name: 'GetAPI', type: 'n8n-nodes-getapi.getApi' }),
+		getNode: () => ({ name: 'GetAPI', type: 'n8n-nodes-getapi-pro.getApi' }),
 		continueOnFail: () => false,
 		helpers: {
 			httpRequest: async (options) => {
@@ -44,7 +44,7 @@ function createMockContext(params, responses) {
 }
 
 test('package.json satisfies n8n community node verification rules', () => {
-	assert.equal(pkg.name, 'n8n-nodes-getapi');
+	assert.equal(pkg.name, 'n8n-nodes-getapi-pro');
 	assert.equal(pkg.license, 'MIT');
 	assert.equal(pkg.main, undefined, 'no dangling main index.js');
 	assert.ok(pkg.keywords.includes('n8n-community-node-package'));

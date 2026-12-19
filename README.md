@@ -29,7 +29,7 @@ Designed to meet n8n Creator Portal verification standards:
 ## Setup
 
 1. Create an API key at [getapi.pro/keys](https://getapi.pro/keys).
-2. In n8n, go to **Settings -> Community Nodes -> Install** and enter `n8n-nodes-getapi` (once published to npm).
+2. In n8n, go to **Settings -> Community Nodes -> Install** and enter `n8n-nodes-getapi-pro` (once published to npm).
 3. Add a **GetAPI API** credential with your `API Key` and `Base URL` (`https://api.getapi.pro`).
 4. Add the **GetAPI** node to any workflow (also enabled as an AI Agent tool via `usableAsTool: true`).
 

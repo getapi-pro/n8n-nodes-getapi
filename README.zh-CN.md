@@ -29,7 +29,7 @@
 ## 快速接入
 
 1. 在 [getapi.pro/keys](https://getapi.pro/keys) 创建 API Key。
-2. 在 n8n 打开 **Settings -> Community Nodes -> Install**，输入 `n8n-nodes-getapi`（待 npm 发布上线后可直接安装）。
+2. 在 n8n 打开 **Settings -> Community Nodes -> Install**，输入 `n8n-nodes-getapi-pro`（待 npm 发布上线后可直接安装）。
 3. 新建 **GetAPI API** 凭证，填入 `API Key` 与 `Base URL`（默认 `https://api.getapi.pro`）。
 4. 将 **GetAPI** 节点拖入工作流即可使用（已启用 `usableAsTool: true`，可直接作为 AI Agent Tool）。
 
