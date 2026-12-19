@@ -1,5 +1,6 @@
 import type {
 	IAuthenticateGeneric,
+	Icon,
 	ICredentialTestRequest,
 	ICredentialType,
 	INodeProperties,
@@ -9,6 +10,8 @@ export class GetApi implements ICredentialType {
 	name = 'getApi';
 
 	displayName = 'GetAPI API';
+
+	icon: Icon = { light: 'file:getapi.svg', dark: 'file:getapi.svg' };
 
 	documentationUrl = 'https://getapi.pro/docs/quickstart';
 

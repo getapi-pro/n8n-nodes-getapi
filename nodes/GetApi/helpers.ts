@@ -1,6 +1,17 @@
+import { NodeOperationError, type INode } from 'n8n-workflow';
+
 export type VideoEngine = 'seedance' | 'dashscope' | 'minimax';
 
 export const DEFAULT_BASE_URL = 'https://api.getapi.pro';
+
+const FALLBACK_NODE: INode = {
+	id: 'getapi',
+	name: 'GetAPI',
+	type: 'n8n-nodes-getapi-pro.getApi',
+	typeVersion: 1,
+	position: [0, 0],
+	parameters: {},
+};
 
 const TERMINAL_SUCCESS_STATUSES = new Set(['succeeded', 'completed', 'success']);
 const TERMINAL_FAILURE_STATUSES = new Set(['failed', 'canceled', 'cancelled', 'error', 'expired']);
@@ -10,29 +21,39 @@ const NANO_BANANA_WIRE_MODELS: Record<string, string> = {
 	'google/nano-banana-2': 'gemini-3.1-flash-image',
 };
 
-export function normalizeBaseUrl(rawUrl?: string): string {
+export function normalizeBaseUrl(rawUrl?: string, node?: INode): string {
+	const targetNode = node ?? FALLBACK_NODE;
 	const trimmed = (rawUrl ?? '').trim();
 	const candidate = trimmed === '' ? DEFAULT_BASE_URL : trimmed;
 
 	if (candidate.includes('..') || /%2e%2e/i.test(candidate)) {
-		throw new Error('GetAPI base URL must not contain path traversal segments');
+		throw new NodeOperationError(
+			targetNode,
+			'GetAPI base URL must not contain path traversal segments',
+		);
 	}
 
 	let parsed: URL;
 	try {
 		parsed = new URL(candidate);
 	} catch {
-		throw new Error(`Invalid GetAPI base URL: ${candidate}`);
+		throw new NodeOperationError(targetNode, `Invalid GetAPI base URL: ${candidate}`);
 	}
 
 	if (parsed.protocol !== 'https:') {
-		throw new Error('GetAPI base URL must use https://');
+		throw new NodeOperationError(targetNode, 'GetAPI base URL must use https://');
 	}
 	if (parsed.username !== '' || parsed.password !== '') {
-		throw new Error('GetAPI base URL must not contain embedded credentials');
+		throw new NodeOperationError(
+			targetNode,
+			'GetAPI base URL must not contain embedded credentials',
+		);
 	}
 	if (parsed.search !== '' || parsed.hash !== '') {
-		throw new Error('GetAPI base URL must not contain query parameters or fragments');
+		throw new NodeOperationError(
+			targetNode,
+			'GetAPI base URL must not contain query parameters or fragments',
+		);
 	}
 
 	const normalizedPath = parsed.pathname.replace(/\/+$/, '');

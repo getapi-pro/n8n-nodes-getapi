@@ -1,6 +1,6 @@
 {
 	"name": "n8n-nodes-getapi-pro",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Official n8n community node for GetAPI (getapi.pro): OpenAI/Anthropic/Gemini LLM endpoints, Nano Banana & Qwen image generation, and Seedance/Kling/Wan/MiniMax async video workflows.",
 	"keywords": [
 		"n8n-community-node-package",
@@ -35,7 +35,7 @@
 		"dist"
 	],
 	"scripts": {
-		"build": "node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});\" && tsc && node -e \"const fs=require('fs');fs.mkdirSync('dist/nodes/GetApi',{recursive:true});fs.copyFileSync('nodes/GetApi/getapi.svg','dist/nodes/GetApi/getapi.svg');fs.copyFileSync('nodes/GetApi/GetApi.node.json','dist/nodes/GetApi/GetApi.node.json');\"",
+		"build": "node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});\" && tsc && node -e \"const fs=require('fs');fs.mkdirSync('dist/nodes/GetApi',{recursive:true});fs.mkdirSync('dist/credentials',{recursive:true});fs.copyFileSync('nodes/GetApi/getapi.svg','dist/nodes/GetApi/getapi.svg');fs.copyFileSync('nodes/GetApi/GetApi.node.json','dist/nodes/GetApi/GetApi.node.json');fs.copyFileSync('credentials/getapi.svg','dist/credentials/getapi.svg');\"",
 		"test": "node --test test/package.test.mjs",
 		"lint": "eslint credentials nodes",
 		"prepublishOnly": "npm run build && npm test && npm run lint"

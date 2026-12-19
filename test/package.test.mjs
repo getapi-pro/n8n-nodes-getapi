@@ -18,7 +18,6 @@ function createMockContext(params, responses) {
 		calls,
 		getInputData: () => [{ json: {} }],
 		getCredentials: async () => ({
-			apiKey: 'sk-getapi-test',
 			baseUrl: 'https://api.getapi.pro',
 		}),
 		getNodeParameter: (name, _itemIndex, fallback) =>
@@ -26,11 +25,11 @@ function createMockContext(params, responses) {
 		getNode: () => ({ name: 'GetAPI', type: 'n8n-nodes-getapi-pro.getApi' }),
 		continueOnFail: () => false,
 		helpers: {
-			httpRequest: async (options) => {
-				calls.push(options);
+			httpRequestWithAuthentication: async function (credentialType, options) {
+				calls.push({ credentialType, ...options });
 				const next = responses[responseIndex++];
 				if (next === undefined) {
-					throw new Error(`Unexpected httpRequest call #${responseIndex}: ${options.url}`);
+					throw new Error(`Unexpected httpRequestWithAuthentication call #${responseIndex}: ${options.url}`);
 				}
 				return next;
 			},
@@ -45,6 +44,7 @@ function createMockContext(params, responses) {
 
 test('package.json satisfies n8n community node verification rules', () => {
 	assert.equal(pkg.name, 'n8n-nodes-getapi-pro');
+	assert.equal(pkg.version, '0.1.1');
 	assert.equal(pkg.license, 'MIT');
 	assert.equal(pkg.main, undefined, 'no dangling main index.js');
 	assert.ok(pkg.keywords.includes('n8n-community-node-package'));
@@ -54,6 +54,7 @@ test('package.json satisfies n8n community node verification rules', () => {
 		assert.ok(fs.existsSync(path.join(root, rel)), `missing compiled entry: ${rel}`);
 	}
 	assert.ok(fs.existsSync(path.join(root, 'dist/nodes/GetApi/getapi.svg')));
+	assert.ok(fs.existsSync(path.join(root, 'dist/credentials/getapi.svg')));
 	assert.ok(fs.existsSync(path.join(root, 'dist/nodes/GetApi/GetApi.node.json')));
 });
 
@@ -61,9 +62,10 @@ test('node and credential classes instantiate cleanly', () => {
 	const node = new GetApi();
 	assert.equal(node.description.name, 'getApi');
 	assert.equal(node.description.usableAsTool, true);
-	assert.equal(node.description.icon, 'file:getapi.svg');
+	assert.deepEqual(node.description.icon, { light: 'file:getapi.svg', dark: 'file:getapi.svg' });
 	const cred = new GetApiCredentials();
 	assert.equal(cred.name, 'getApi');
+	assert.deepEqual(cred.icon, { light: 'file:getapi.svg', dark: 'file:getapi.svg' });
 	assert.equal(cred.test.request.url, '/v1/models');
 });
 
@@ -104,10 +106,12 @@ test('execute(): chat/createCompletion returns content and generationId', async 
 			resource: 'chat',
 			operation: 'createCompletion',
 			chatModel: 'openai/gpt-6.3-astra',
-			systemPrompt: 'Be concise.',
 			prompt: 'Say hi',
-			maxTokens: 128,
-			temperature: 0.2,
+			chatOptions: {
+				systemPrompt: 'Be concise.',
+				maxTokens: 128,
+				temperature: 0.2,
+			},
 		},
 		[
 			{
@@ -121,6 +125,7 @@ test('execute(): chat/createCompletion returns content and generationId', async 
 		],
 	);
 	const [out] = await node.execute.call(ctx);
+	assert.equal(ctx.calls[0].credentialType, 'getApi');
 	assert.equal(ctx.calls[0].url, 'https://api.getapi.pro/v1/chat/completions');
 	assert.equal(out[0].json.content, 'hi there');
 	assert.equal(out[0].json.generationId, 'gen_chat_1');
@@ -133,10 +138,12 @@ test('execute(): chat/createAnthropicMessage attaches ephemeral cache_control', 
 			resource: 'chat',
 			operation: 'createAnthropicMessage',
 			anthropicModel: 'anthropic/claude-sonnet-4-6',
-			systemPrompt: 'Large system context',
 			prompt: 'Summarize',
-			enablePromptCache: true,
-			maxTokens: 256,
+			chatOptions: {
+				systemPrompt: 'Large system context',
+				enablePromptCache: true,
+				maxTokens: 256,
+			},
 		},
 		[
 			{
@@ -150,6 +157,7 @@ test('execute(): chat/createAnthropicMessage attaches ephemeral cache_control', 
 		],
 	);
 	const [out] = await node.execute.call(ctx);
+	assert.equal(ctx.calls[0].credentialType, 'getApi');
 	assert.equal(ctx.calls[0].url, 'https://api.getapi.pro/v1/messages');
 	assert.equal(ctx.calls[0].headers['anthropic-version'], '2023-06-01');
 	assert.deepEqual(ctx.calls[0].body.system, [
@@ -169,7 +177,9 @@ test('execute(): image/generateNanoBanana returns binary image output', async ()
 			imagePrompt: 'Minimalist ceramic mug',
 			imageSize: '2K',
 			aspectRatio: '4:3',
-			binaryPropertyName: 'imageFile',
+			imageOptions: {
+				binaryPropertyName: 'imageFile',
+			},
 		},
 		[
 			{
@@ -181,6 +191,7 @@ test('execute(): image/generateNanoBanana returns binary image output', async ()
 		],
 	);
 	const [out] = await node.execute.call(ctx);
+	assert.equal(ctx.calls[0].credentialType, 'getApi');
 	assert.equal(ctx.calls[0].url, 'https://api.getapi.pro/v1beta/models/gemini-nano-banana-3:generateContent');
 	assert.equal(out[0].json.wireModel, 'gemini-nano-banana-3');
 	assert.equal(out[0].json.generationId, 'gen_img_1');
@@ -196,12 +207,14 @@ test('execute(): video/generateSeedance polls until succeeded', async () => {
 			operation: 'generateSeedance',
 			seedanceModel: 'bytedance/seedance-2.5',
 			videoPrompt: 'Travertine courtyard at sunrise',
-			firstFrameImageUrl: '',
 			seedanceResolution: '1080p',
 			duration: 5,
-			waitForCompletion: true,
-			pollIntervalSeconds: 1,
-			timeoutSeconds: 30,
+			videoOptions: {
+				firstFrameImageUrl: '',
+				waitForCompletion: true,
+				pollIntervalSeconds: 1,
+				timeoutSeconds: 30,
+			},
 		},
 		[
 			{
@@ -216,7 +229,9 @@ test('execute(): video/generateSeedance polls until succeeded', async () => {
 		],
 	);
 	const [out] = await node.execute.call(ctx);
+	assert.equal(ctx.calls[0].credentialType, 'getApi');
 	assert.equal(ctx.calls[0].url, 'https://api.getapi.pro/api/v3/contents/generations/tasks');
+	assert.equal(ctx.calls[1].credentialType, 'getApi');
 	assert.equal(ctx.calls[1].url, 'https://api.getapi.pro/api/v3/contents/generations/tasks/task_sd_1');
 	assert.equal(out[0].json.status, 'succeeded');
 	assert.equal(out[0].json.videoUrl, 'https://media.getapi.pro/tasks/task_sd_1.mp4');
@@ -236,6 +251,7 @@ test('execute(): generation/getReceipt queries /v1/generation', async () => {
 		],
 	);
 	const [out] = await node.execute.call(ctx);
+	assert.equal(ctx.calls[0].credentialType, 'getApi');
 	assert.equal(ctx.calls[0].url, 'https://api.getapi.pro/v1/generation?id=gen_123');
 	assert.equal(out[0].json.total_cost_usd, '0.0042');
 });

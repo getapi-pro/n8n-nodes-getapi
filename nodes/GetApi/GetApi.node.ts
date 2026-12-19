@@ -1,5 +1,6 @@
 import {
 	NodeApiError,
+	NodeConnectionTypes,
 	NodeOperationError,
 	sleep,
 	type IDataObject,
@@ -7,6 +8,7 @@ import {
 	type INodeExecutionData,
 	type INodeType,
 	type INodeTypeDescription,
+	type JsonObject,
 } from 'n8n-workflow';
 
 import {
@@ -58,6 +60,7 @@ async function pollTaskUntilComplete(
 	taskId: string,
 	pollIntervalSeconds: number,
 	timeoutSeconds: number,
+	itemIndex: number,
 ): Promise<{ status: string; payload: unknown }> {
 	const statusUrl =
 		engine === 'seedance'
@@ -72,7 +75,7 @@ async function pollTaskUntilComplete(
 	let lastPayload: unknown = {};
 
 	while (Date.now() < deadline) {
-		const response = await ctx.helpers.httpRequest({
+		const response = await ctx.helpers.httpRequestWithAuthentication.call(ctx, 'getApi', {
 			method: 'GET',
 			url: statusUrl,
 			headers,
@@ -86,14 +89,20 @@ async function pollTaskUntilComplete(
 			return { status: lastStatus, payload: lastPayload };
 		}
 		if (isTerminalFailure(lastStatus)) {
-			throw new Error(`GetAPI ${engine} video task ${taskId} ended with status "${lastStatus}"`);
+			throw new NodeOperationError(
+				ctx.getNode(),
+				`GetAPI ${engine} video task ${taskId} ended with status "${lastStatus}"`,
+				{ itemIndex },
+			);
 		}
 
 		await sleep(intervalMs);
 	}
 
-	throw new Error(
+	throw new NodeOperationError(
+		ctx.getNode(),
 		`GetAPI ${engine} video task ${taskId} timed out after ${timeoutSeconds}s (last status: "${lastStatus}")`,
+		{ itemIndex },
 	);
 }
 
@@ -101,7 +110,7 @@ export class GetApi implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'GetAPI',
 		name: 'getApi',
-		icon: 'file:getapi.svg',
+		icon: { light: 'file:getapi.svg', dark: 'file:getapi.svg' },
 		group: ['transform'],
 		version: 1,
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
@@ -111,8 +120,8 @@ export class GetApi implements INodeType {
 			name: 'GetAPI',
 		},
 		usableAsTool: true,
-		inputs: ['main'],
-		outputs: ['main'],
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
 		credentials: [
 			{
 				name: 'getApi',
@@ -126,8 +135,8 @@ export class GetApi implements INodeType {
 				type: 'options',
 				noDataExpression: true,
 				options: [
-					{ name: 'Chat / LLM', value: 'chat' },
-					{ name: 'Generation & Models', value: 'generation' },
+					{ name: 'Chat', value: 'chat' },
+					{ name: 'Generation', value: 'generation' },
 					{ name: 'Image', value: 'image' },
 					{ name: 'Video', value: 'video' },
 				],
@@ -143,19 +152,19 @@ export class GetApi implements INodeType {
 				displayOptions: { show: { resource: ['chat'] } },
 				options: [
 					{
-						name: 'Anthropic Message (/v1/messages)',
+						name: 'Anthropic Message',
 						value: 'createAnthropicMessage',
 						description: 'Call Anthropic Messages API with optional prompt caching',
-						action: 'Create an Anthropic message',
+						action: 'Create an anthropic message',
 					},
 					{
-						name: 'Chat Completion (/v1/chat/completions)',
+						name: 'Chat Completion',
 						value: 'createCompletion',
 						description: 'Call OpenAI-compatible Chat Completions API',
 						action: 'Create a chat completion',
 					},
 					{
-						name: 'OpenAI Response (/v1/responses)',
+						name: 'OpenAI Response',
 						value: 'createResponse',
 						description: 'Call OpenAI Responses API',
 						action: 'Create a response',
@@ -186,16 +195,6 @@ export class GetApi implements INodeType {
 				description: 'Model ID from https://getapi.pro/models (e.g. anthropic/claude-sonnet-4-6)',
 			},
 			{
-				displayName: 'System Prompt',
-				name: 'systemPrompt',
-				type: 'string',
-				typeOptions: { rows: 3 },
-				default: '',
-				displayOptions: {
-					show: { resource: ['chat'], operation: ['createCompletion', 'createAnthropicMessage'] },
-				},
-			},
-			{
 				displayName: 'Prompt',
 				name: 'prompt',
 				type: 'string',
@@ -207,34 +206,53 @@ export class GetApi implements INodeType {
 				},
 			},
 			{
-				displayName: 'Enable Prompt Cache (Ephemeral)',
-				name: 'enablePromptCache',
-				type: 'boolean',
-				default: false,
-				displayOptions: {
-					show: { resource: ['chat'], operation: ['createAnthropicMessage'] },
-				},
-				description: 'Whether to attach cache_control ephemeral to the system prompt',
-			},
-			{
-				displayName: 'Max Tokens',
-				name: 'maxTokens',
-				type: 'number',
-				typeOptions: { minValue: 1 },
-				default: 1024,
+				displayName: 'Additional Options',
+				name: 'chatOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
 				displayOptions: {
 					show: { resource: ['chat'] },
 				},
-			},
-			{
-				displayName: 'Temperature',
-				name: 'temperature',
-				type: 'number',
-				typeOptions: { minValue: 0, maxValue: 2, numberPrecision: 2 },
-				default: 0.7,
-				displayOptions: {
-					show: { resource: ['chat'], operation: ['createCompletion'] },
-				},
+				options: [
+					{
+						displayName: 'Enable Prompt Cache (Ephemeral)',
+						name: 'enablePromptCache',
+						type: 'boolean',
+						default: false,
+						displayOptions: {
+							show: { '/operation': ['createAnthropicMessage'] },
+						},
+						description: 'Whether to attach cache_control ephemeral to the system prompt',
+					},
+					{
+						displayName: 'Max Tokens',
+						name: 'maxTokens',
+						type: 'number',
+						typeOptions: { minValue: 1 },
+						default: 1024,
+					},
+					{
+						displayName: 'System Prompt',
+						name: 'systemPrompt',
+						type: 'string',
+						typeOptions: { rows: 3 },
+						default: '',
+						displayOptions: {
+							show: { '/operation': ['createCompletion', 'createAnthropicMessage'] },
+						},
+					},
+					{
+						displayName: 'Temperature',
+						name: 'temperature',
+						type: 'number',
+						typeOptions: { minValue: 0, maxValue: 2, numberPrecision: 2 },
+						default: 0.7,
+						displayOptions: {
+							show: { '/operation': ['createCompletion'] },
+						},
+					},
+				],
 			},
 
 			// ==================== Image Operations ====================
@@ -246,16 +264,16 @@ export class GetApi implements INodeType {
 				displayOptions: { show: { resource: ['image'] } },
 				options: [
 					{
-						name: 'Nano Banana (Gemini Native)',
+						name: 'Nano Banana',
 						value: 'generateNanoBanana',
 						description: 'Generate an image via Gemini native generateContent endpoint',
-						action: 'Generate an image with Nano Banana',
+						action: 'Generate with nano banana',
 					},
 					{
-						name: 'Qwen Image (DashScope)',
+						name: 'Qwen',
 						value: 'generateQwenImage',
 						description: 'Generate an image via DashScope multimodal-generation endpoint',
-						action: 'Generate an image with Qwen Image',
+						action: 'Generate with qwen',
 					},
 				],
 				default: 'generateNanoBanana',
@@ -264,9 +282,10 @@ export class GetApi implements INodeType {
 				displayName: 'Model',
 				name: 'nanoBananaModel',
 				type: 'options',
+				required: true,
 				options: [
-					{ name: 'google/nano-banana-3', value: 'google/nano-banana-3' },
 					{ name: 'google/nano-banana-2', value: 'google/nano-banana-2' },
+					{ name: 'google/nano-banana-3', value: 'google/nano-banana-3' },
 				],
 				default: 'google/nano-banana-3',
 				displayOptions: {
@@ -277,9 +296,10 @@ export class GetApi implements INodeType {
 				displayName: 'Model',
 				name: 'qwenImageModel',
 				type: 'options',
+				required: true,
 				options: [
-					{ name: 'qwen/qwen-image-3.0-pro', value: 'qwen/qwen-image-3.0-pro' },
 					{ name: 'qwen/qwen-image-3.0', value: 'qwen/qwen-image-3.0' },
+					{ name: 'qwen/qwen-image-3.0-pro', value: 'qwen/qwen-image-3.0-pro' },
 				],
 				default: 'qwen/qwen-image-3.0-pro',
 				displayOptions: {
@@ -299,6 +319,7 @@ export class GetApi implements INodeType {
 				displayName: 'Image Size',
 				name: 'imageSize',
 				type: 'options',
+				required: true,
 				options: [
 					{ name: '1K', value: '1K' },
 					{ name: '2K', value: '2K' },
@@ -313,12 +334,13 @@ export class GetApi implements INodeType {
 				displayName: 'Aspect Ratio',
 				name: 'aspectRatio',
 				type: 'options',
+				required: true,
 				options: [
 					{ name: '1:1', value: '1:1' },
 					{ name: '16:9', value: '16:9' },
-					{ name: '9:16', value: '9:16' },
 					{ name: '3:4', value: '3:4' },
 					{ name: '4:3', value: '4:3' },
+					{ name: '9:16', value: '9:16' },
 				],
 				default: '1:1',
 				displayOptions: {
@@ -326,29 +348,39 @@ export class GetApi implements INodeType {
 				},
 			},
 			{
-				displayName: 'Binary Output Property',
-				name: 'binaryPropertyName',
-				type: 'string',
-				default: 'data',
-				displayOptions: {
-					show: { resource: ['image'], operation: ['generateNanoBanana'] },
-				},
-				description: 'Name of the binary property holding the generated image file',
-			},
-			{
 				displayName: 'Size',
 				name: 'qwenSize',
 				type: 'options',
+				required: true,
 				options: [
-					{ name: '1024*1024', value: '1024*1024' },
-					{ name: '1328*1328', value: '1328*1328' },
-					{ name: '1664*928', value: '1664*928' },
-					{ name: '928*1664', value: '928*1664' },
+					{ name: '1024×1024', value: '1024*1024' },
+					{ name: '1328×1328', value: '1328*1328' },
+					{ name: '1664×928', value: '1664*928' },
+					{ name: '928×1664', value: '928*1664' },
 				],
 				default: '1024*1024',
 				displayOptions: {
 					show: { resource: ['image'], operation: ['generateQwenImage'] },
 				},
+			},
+			{
+				displayName: 'Additional Options',
+				name: 'imageOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
+				displayOptions: {
+					show: { resource: ['image'], operation: ['generateNanoBanana'] },
+				},
+				options: [
+					{
+						displayName: 'Binary Output Property',
+						name: 'binaryPropertyName',
+						type: 'string',
+						default: 'data',
+						description: 'Name of the binary property holding the generated image file',
+					},
+				],
 			},
 
 			// ==================== Video Operations ====================
@@ -363,25 +395,25 @@ export class GetApi implements INodeType {
 						name: 'Get Task Status',
 						value: 'getTaskStatus',
 						description: 'Check status of an existing async video task',
-						action: 'Get video task status',
+						action: 'Get task status',
 					},
 					{
-						name: 'Kling / Wan (DashScope)',
+						name: 'Kling or Wan',
 						value: 'generateKlingWan',
 						description: 'Generate video with Kling or Wan models',
-						action: 'Generate video with Kling or Wan',
+						action: 'Generate with kling or wan',
 					},
 					{
 						name: 'MiniMax H3',
 						value: 'generateMiniMax',
 						description: 'Generate video with minimax/minimax-h3',
-						action: 'Generate video with MiniMax H3',
+						action: 'Generate with minimax',
 					},
 					{
-						name: 'Seedance (Ark v3)',
+						name: 'Seedance',
 						value: 'generateSeedance',
 						description: 'Generate video with Seedance 2.5 / 2.5 Flash / 2.0',
-						action: 'Generate video with Seedance',
+						action: 'Generate with seedance',
 					},
 				],
 				default: 'generateSeedance',
@@ -390,10 +422,11 @@ export class GetApi implements INodeType {
 				displayName: 'Model',
 				name: 'seedanceModel',
 				type: 'options',
+				required: true,
 				options: [
+					{ name: 'bytedance/seedance-2.0', value: 'bytedance/seedance-2.0' },
 					{ name: 'bytedance/seedance-2.5', value: 'bytedance/seedance-2.5' },
 					{ name: 'bytedance/seedance-2.5-flash', value: 'bytedance/seedance-2.5-flash' },
-					{ name: 'bytedance/seedance-2.0', value: 'bytedance/seedance-2.0' },
 				],
 				default: 'bytedance/seedance-2.5',
 				displayOptions: {
@@ -404,11 +437,12 @@ export class GetApi implements INodeType {
 				displayName: 'Model',
 				name: 'klingWanModel',
 				type: 'options',
+				required: true,
 				options: [
-					{ name: 'kuaishou/kling-4.0', value: 'kuaishou/kling-4.0' },
-					{ name: 'kuaishou/kling-4.0-omni', value: 'kuaishou/kling-4.0-omni' },
 					{ name: 'alibaba/wan-3.0', value: 'alibaba/wan-3.0' },
 					{ name: 'alibaba/wan-3.0-prime', value: 'alibaba/wan-3.0-prime' },
+					{ name: 'kuaishou/kling-4.0', value: 'kuaishou/kling-4.0' },
+					{ name: 'kuaishou/kling-4.0-omni', value: 'kuaishou/kling-4.0-omni' },
 				],
 				default: 'kuaishou/kling-4.0',
 				displayOptions: {
@@ -430,23 +464,14 @@ export class GetApi implements INodeType {
 				},
 			},
 			{
-				displayName: 'First-Frame Image URL',
-				name: 'firstFrameImageUrl',
-				type: 'string',
-				default: '',
-				displayOptions: {
-					show: { resource: ['video'], operation: ['generateSeedance', 'generateKlingWan'] },
-				},
-				description: 'Optional public HTTPS image URL or data URI for image-to-video generation',
-			},
-			{
 				displayName: 'Resolution',
 				name: 'seedanceResolution',
 				type: 'options',
+				required: true,
 				options: [
+					{ name: '1080p', value: '1080p' },
 					{ name: '480p', value: '480p' },
 					{ name: '720p', value: '720p' },
-					{ name: '1080p', value: '1080p' },
 				],
 				default: '1080p',
 				displayOptions: {
@@ -457,10 +482,11 @@ export class GetApi implements INodeType {
 				displayName: 'Resolution',
 				name: 'klingWanResolution',
 				type: 'options',
+				required: true,
 				options: [
+					{ name: '1080P', value: '1080P' },
 					{ name: '480P', value: '480P' },
 					{ name: '720P', value: '720P' },
-					{ name: '1080P', value: '1080P' },
 				],
 				default: '1080P',
 				displayOptions: {
@@ -471,9 +497,10 @@ export class GetApi implements INodeType {
 				displayName: 'Resolution',
 				name: 'minimaxResolution',
 				type: 'options',
+				required: true,
 				options: [
-					{ name: '768P', value: '768P' },
 					{ name: '2K', value: '2K' },
+					{ name: '768P', value: '768P' },
 				],
 				default: '768P',
 				displayOptions: {
@@ -484,13 +511,14 @@ export class GetApi implements INodeType {
 				displayName: 'Aspect Ratio',
 				name: 'minimaxRatio',
 				type: 'options',
+				required: true,
 				options: [
-					{ name: '16:9', value: '16:9' },
-					{ name: '9:16', value: '9:16' },
 					{ name: '1:1', value: '1:1' },
-					{ name: '4:3', value: '4:3' },
-					{ name: '3:4', value: '3:4' },
+					{ name: '16:9', value: '16:9' },
 					{ name: '21:9', value: '21:9' },
+					{ name: '3:4', value: '3:4' },
+					{ name: '4:3', value: '4:3' },
+					{ name: '9:16', value: '9:16' },
 				],
 				default: '16:9',
 				displayOptions: {
@@ -501,6 +529,7 @@ export class GetApi implements INodeType {
 				displayName: 'Duration (Seconds)',
 				name: 'duration',
 				type: 'number',
+				required: true,
 				typeOptions: { minValue: 4, maxValue: 12 },
 				default: 5,
 				displayOptions: {
@@ -511,54 +540,60 @@ export class GetApi implements INodeType {
 				},
 			},
 			{
-				displayName: 'Wait for Completion',
-				name: 'waitForCompletion',
-				type: 'boolean',
-				default: true,
+				displayName: 'Additional Options',
+				name: 'videoOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
 				displayOptions: {
 					show: {
 						resource: ['video'],
 						operation: ['generateSeedance', 'generateKlingWan', 'generateMiniMax'],
 					},
 				},
-				description: 'Whether to poll the async task until succeeded or failed',
-			},
-			{
-				displayName: 'Poll Interval (Seconds)',
-				name: 'pollIntervalSeconds',
-				type: 'number',
-				typeOptions: { minValue: 1, maxValue: 60 },
-				default: 5,
-				displayOptions: {
-					show: {
-						resource: ['video'],
-						operation: ['generateSeedance', 'generateKlingWan', 'generateMiniMax'],
-						waitForCompletion: [true],
+				options: [
+					{
+						displayName: 'First-Frame Image URL',
+						name: 'firstFrameImageUrl',
+						type: 'string',
+						default: '',
+						displayOptions: {
+							show: { '/operation': ['generateSeedance', 'generateKlingWan'] },
+						},
+						description: 'Optional public HTTPS image URL or data URI for image-to-video generation',
 					},
-				},
-			},
-			{
-				displayName: 'Timeout (Seconds)',
-				name: 'timeoutSeconds',
-				type: 'number',
-				typeOptions: { minValue: 10, maxValue: 14400 },
-				default: 600,
-				displayOptions: {
-					show: {
-						resource: ['video'],
-						operation: ['generateSeedance', 'generateKlingWan', 'generateMiniMax'],
-						waitForCompletion: [true],
+					{
+						displayName: 'Poll Interval (Seconds)',
+						name: 'pollIntervalSeconds',
+						type: 'number',
+						typeOptions: { minValue: 1, maxValue: 60 },
+						default: 5,
 					},
-				},
+					{
+						displayName: 'Timeout (Seconds)',
+						name: 'timeoutSeconds',
+						type: 'number',
+						typeOptions: { minValue: 10, maxValue: 14400 },
+						default: 600,
+					},
+					{
+						displayName: 'Wait for Completion',
+						name: 'waitForCompletion',
+						type: 'boolean',
+						default: true,
+						description: 'Whether to poll the async task until succeeded or failed',
+					},
+				],
 			},
 			{
 				displayName: 'Engine',
 				name: 'videoEngine',
 				type: 'options',
+				required: true,
 				options: [
-					{ name: 'Seedance (Ark v3)', value: 'seedance' },
-					{ name: 'Kling / Wan (DashScope)', value: 'dashscope' },
+					{ name: 'Kling or Wan (DashScope)', value: 'dashscope' },
 					{ name: 'MiniMax H3', value: 'minimax' },
+					{ name: 'Seedance (Ark V3)', value: 'seedance' },
 				],
 				default: 'seedance',
 				displayOptions: {
@@ -585,16 +620,16 @@ export class GetApi implements INodeType {
 				displayOptions: { show: { resource: ['generation'] } },
 				options: [
 					{
-						name: 'Get Usage Receipt (/v1/generation)',
+						name: 'Get Usage Receipt',
 						value: 'getReceipt',
 						description: 'Verify exact USD charge and token usage for a generation ID',
-						action: 'Get a generation receipt',
+						action: 'Get usage receipt',
 					},
 					{
-						name: 'List Models (/v1/models)',
+						name: 'List Models',
 						value: 'listModels',
 						description: 'List models available on your GetAPI endpoint',
-						action: 'List available models',
+						action: 'List models',
 					},
 				],
 				default: 'getReceipt',
@@ -608,7 +643,7 @@ export class GetApi implements INodeType {
 				displayOptions: {
 					show: { resource: ['generation'], operation: ['getReceipt'] },
 				},
-				description: 'Value from the x-getapi-generation-id response header',
+				description: 'Unique generation ID returned in the GetAPI response header',
 			},
 		],
 	};
@@ -618,15 +653,9 @@ export class GetApi implements INodeType {
 		const returnData: INodeExecutionData[] = [];
 
 		const credentials = await this.getCredentials('getApi');
-		const apiKey = String(credentials.apiKey ?? '').trim();
-		const baseUrl = normalizeBaseUrl(String(credentials.baseUrl ?? ''));
+		const baseUrl = normalizeBaseUrl(String(credentials.baseUrl ?? ''), this.getNode());
 
-		if (apiKey === '') {
-			throw new NodeOperationError(this.getNode(), 'GetAPI API Key is required');
-		}
-
-		const bearerHeaders: Record<string, string> = {
-			Authorization: `Bearer ${apiKey}`,
+		const jsonHeaders: Record<string, string> = {
 			'Content-Type': 'application/json',
 		};
 
@@ -637,10 +666,11 @@ export class GetApi implements INodeType {
 
 				if (resource === 'chat' && operation === 'createCompletion') {
 					const model = this.getNodeParameter('chatModel', i) as string;
-					const systemPrompt = this.getNodeParameter('systemPrompt', i, '') as string;
 					const prompt = this.getNodeParameter('prompt', i) as string;
-					const maxTokens = this.getNodeParameter('maxTokens', i) as number;
-					const temperature = this.getNodeParameter('temperature', i) as number;
+					const chatOptions = this.getNodeParameter('chatOptions', i, {}) as IDataObject;
+					const systemPrompt = String(chatOptions.systemPrompt ?? '');
+					const maxTokens = Number(chatOptions.maxTokens ?? 1024);
+					const temperature = Number(chatOptions.temperature ?? 0.7);
 
 					const messages: Array<{ role: string; content: string }> = [];
 					if (systemPrompt.trim() !== '') {
@@ -648,20 +678,24 @@ export class GetApi implements INodeType {
 					}
 					messages.push({ role: 'user', content: prompt });
 
-					const rawResponse = await this.helpers.httpRequest({
-						method: 'POST',
-						url: `${baseUrl}/v1/chat/completions`,
-						headers: bearerHeaders,
-						body: {
-							model,
-							messages,
-							max_tokens: maxTokens,
-							temperature,
+					const rawResponse = await this.helpers.httpRequestWithAuthentication.call(
+						this,
+						'getApi',
+						{
+							method: 'POST',
+							url: `${baseUrl}/v1/chat/completions`,
+							headers: jsonHeaders,
+							body: {
+								model,
+								messages,
+								max_tokens: maxTokens,
+								temperature,
+							},
+							json: true,
+							returnFullResponse: true,
+							timeout: 300000,
 						},
-						json: true,
-						returnFullResponse: true,
-						timeout: 300000,
-					});
+					);
 					const { body, headers } = parseFullResponse(rawResponse);
 					const bodyObj = isRecord(body) ? body : {};
 					returnData.push({
@@ -676,10 +710,11 @@ export class GetApi implements INodeType {
 					});
 				} else if (resource === 'chat' && operation === 'createAnthropicMessage') {
 					const model = this.getNodeParameter('anthropicModel', i) as string;
-					const systemPrompt = this.getNodeParameter('systemPrompt', i, '') as string;
 					const prompt = this.getNodeParameter('prompt', i) as string;
-					const enablePromptCache = this.getNodeParameter('enablePromptCache', i, false) as boolean;
-					const maxTokens = this.getNodeParameter('maxTokens', i) as number;
+					const chatOptions = this.getNodeParameter('chatOptions', i, {}) as IDataObject;
+					const systemPrompt = String(chatOptions.systemPrompt ?? '');
+					const enablePromptCache = Boolean(chatOptions.enablePromptCache ?? false);
+					const maxTokens = Number(chatOptions.maxTokens ?? 1024);
 
 					const bodyPayload: IDataObject = {
 						model,
@@ -693,19 +728,22 @@ export class GetApi implements INodeType {
 							: systemPrompt;
 					}
 
-					const rawResponse = await this.helpers.httpRequest({
-						method: 'POST',
-						url: `${baseUrl}/v1/messages`,
-						headers: {
-							'x-api-key': apiKey,
-							'anthropic-version': '2023-06-01',
-							'Content-Type': 'application/json',
+					const rawResponse = await this.helpers.httpRequestWithAuthentication.call(
+						this,
+						'getApi',
+						{
+							method: 'POST',
+							url: `${baseUrl}/v1/messages`,
+							headers: {
+								...jsonHeaders,
+								'anthropic-version': '2023-06-01',
+							},
+							body: bodyPayload,
+							json: true,
+							returnFullResponse: true,
+							timeout: 300000,
 						},
-						body: bodyPayload,
-						json: true,
-						returnFullResponse: true,
-						timeout: 300000,
-					});
+					);
 					const { body, headers } = parseFullResponse(rawResponse);
 					const bodyObj = isRecord(body) ? body : {};
 					returnData.push({
@@ -721,21 +759,26 @@ export class GetApi implements INodeType {
 				} else if (resource === 'chat' && operation === 'createResponse') {
 					const model = this.getNodeParameter('chatModel', i) as string;
 					const prompt = this.getNodeParameter('prompt', i) as string;
-					const maxTokens = this.getNodeParameter('maxTokens', i) as number;
+					const chatOptions = this.getNodeParameter('chatOptions', i, {}) as IDataObject;
+					const maxTokens = Number(chatOptions.maxTokens ?? 1024);
 
-					const rawResponse = await this.helpers.httpRequest({
-						method: 'POST',
-						url: `${baseUrl}/v1/responses`,
-						headers: bearerHeaders,
-						body: {
-							model,
-							input: prompt,
-							max_output_tokens: maxTokens,
+					const rawResponse = await this.helpers.httpRequestWithAuthentication.call(
+						this,
+						'getApi',
+						{
+							method: 'POST',
+							url: `${baseUrl}/v1/responses`,
+							headers: jsonHeaders,
+							body: {
+								model,
+								input: prompt,
+								max_output_tokens: maxTokens,
+							},
+							json: true,
+							returnFullResponse: true,
+							timeout: 300000,
 						},
-						json: true,
-						returnFullResponse: true,
-						timeout: 300000,
-					});
+					);
 					const { body, headers } = parseFullResponse(rawResponse);
 					const bodyObj = isRecord(body) ? body : {};
 					returnData.push({
@@ -753,27 +796,29 @@ export class GetApi implements INodeType {
 					const prompt = this.getNodeParameter('imagePrompt', i) as string;
 					const imageSize = this.getNodeParameter('imageSize', i) as string;
 					const aspectRatio = this.getNodeParameter('aspectRatio', i) as string;
-					const binaryPropertyName = this.getNodeParameter('binaryPropertyName', i, 'data') as string;
+					const imageOptions = this.getNodeParameter('imageOptions', i, {}) as IDataObject;
+					const binaryPropertyName = String(imageOptions.binaryPropertyName ?? 'data');
 					const wireModel = resolveNanoBananaWireModel(model);
 
-					const rawResponse = await this.helpers.httpRequest({
-						method: 'POST',
-						url: `${baseUrl}/v1beta/models/${encodeURIComponent(wireModel)}:generateContent`,
-						headers: {
-							'x-goog-api-key': apiKey,
-							'Content-Type': 'application/json',
-						},
-						body: {
-							contents: [{ parts: [{ text: prompt }] }],
-							generationConfig: {
-								responseModalities: ['TEXT', 'IMAGE'],
-								imageConfig: { imageSize, aspectRatio },
+					const rawResponse = await this.helpers.httpRequestWithAuthentication.call(
+						this,
+						'getApi',
+						{
+							method: 'POST',
+							url: `${baseUrl}/v1beta/models/${encodeURIComponent(wireModel)}:generateContent`,
+							headers: jsonHeaders,
+							body: {
+								contents: [{ parts: [{ text: prompt }] }],
+								generationConfig: {
+									responseModalities: ['TEXT', 'IMAGE'],
+									imageConfig: { imageSize, aspectRatio },
+								},
 							},
+							json: true,
+							returnFullResponse: true,
+							timeout: 300000,
 						},
-						json: true,
-						returnFullResponse: true,
-						timeout: 300000,
-					});
+					);
 					const { body, headers } = parseFullResponse(rawResponse);
 					const image = extractGeminiInlineImage(body);
 					if (!image) {
@@ -808,19 +853,23 @@ export class GetApi implements INodeType {
 					const prompt = this.getNodeParameter('imagePrompt', i) as string;
 					const size = this.getNodeParameter('qwenSize', i) as string;
 
-					const rawResponse = await this.helpers.httpRequest({
-						method: 'POST',
-						url: `${baseUrl}/api/v1/services/aigc/multimodal-generation/generation`,
-						headers: bearerHeaders,
-						body: {
-							model,
-							input: { messages: [{ role: 'user', content: [{ text: prompt }] }] },
-							parameters: { size, n: 1 },
+					const rawResponse = await this.helpers.httpRequestWithAuthentication.call(
+						this,
+						'getApi',
+						{
+							method: 'POST',
+							url: `${baseUrl}/api/v1/services/aigc/multimodal-generation/generation`,
+							headers: jsonHeaders,
+							body: {
+								model,
+								input: { messages: [{ role: 'user', content: [{ text: prompt }] }] },
+								parameters: { size, n: 1 },
+							},
+							json: true,
+							returnFullResponse: true,
+							timeout: 300000,
 						},
-						json: true,
-						returnFullResponse: true,
-						timeout: 300000,
-					});
+					);
 					const { body, headers } = parseFullResponse(rawResponse);
 					returnData.push({
 						json: {
@@ -834,10 +883,14 @@ export class GetApi implements INodeType {
 				} else if (resource === 'video' && operation === 'generateSeedance') {
 					const model = this.getNodeParameter('seedanceModel', i) as string;
 					const prompt = this.getNodeParameter('videoPrompt', i) as string;
-					const firstFrameImageUrl = this.getNodeParameter('firstFrameImageUrl', i, '') as string;
 					const resolution = this.getNodeParameter('seedanceResolution', i) as string;
 					const duration = this.getNodeParameter('duration', i) as number;
-					const waitForCompletion = this.getNodeParameter('waitForCompletion', i, true) as boolean;
+					const videoOptions = this.getNodeParameter('videoOptions', i, {}) as IDataObject;
+					const firstFrameImageUrl = String(videoOptions.firstFrameImageUrl ?? '');
+					const waitForCompletion =
+						videoOptions.waitForCompletion === undefined
+							? true
+							: Boolean(videoOptions.waitForCompletion);
 
 					const content: IDataObject[] = [{ type: 'text', text: prompt }];
 					if (firstFrameImageUrl.trim() !== '') {
@@ -848,15 +901,19 @@ export class GetApi implements INodeType {
 						});
 					}
 
-					const rawResponse = await this.helpers.httpRequest({
-						method: 'POST',
-						url: `${baseUrl}/api/v3/contents/generations/tasks`,
-						headers: bearerHeaders,
-						body: { model, content, resolution, duration },
-						json: true,
-						returnFullResponse: true,
-						timeout: 120000,
-					});
+					const rawResponse = await this.helpers.httpRequestWithAuthentication.call(
+						this,
+						'getApi',
+						{
+							method: 'POST',
+							url: `${baseUrl}/api/v3/contents/generations/tasks`,
+							headers: jsonHeaders,
+							body: { model, content, resolution, duration },
+							json: true,
+							returnFullResponse: true,
+							timeout: 120000,
+						},
+					);
 					const { body, headers } = parseFullResponse(rawResponse);
 					const taskId = extractTaskId('seedance', body);
 					const generationId = readHeaderValue(headers, 'x-getapi-generation-id') || taskId;
@@ -871,16 +928,17 @@ export class GetApi implements INodeType {
 					let finalPayload: unknown = body;
 					let status = extractTaskStatus('seedance', body) || 'queued';
 					if (waitForCompletion) {
-						const pollInterval = this.getNodeParameter('pollIntervalSeconds', i, 5) as number;
-						const timeoutSeconds = this.getNodeParameter('timeoutSeconds', i, 600) as number;
+						const pollInterval = Number(videoOptions.pollIntervalSeconds ?? 5);
+						const timeoutSeconds = Number(videoOptions.timeoutSeconds ?? 600);
 						const done = await pollTaskUntilComplete(
 							this,
 							'seedance',
 							baseUrl,
-							bearerHeaders,
+							jsonHeaders,
 							taskId,
 							pollInterval,
 							timeoutSeconds,
+							i,
 						);
 						status = done.status;
 						finalPayload = done.payload;
@@ -901,10 +959,14 @@ export class GetApi implements INodeType {
 				} else if (resource === 'video' && operation === 'generateKlingWan') {
 					const model = this.getNodeParameter('klingWanModel', i) as string;
 					const prompt = this.getNodeParameter('videoPrompt', i) as string;
-					const firstFrameImageUrl = this.getNodeParameter('firstFrameImageUrl', i, '') as string;
 					const resolution = this.getNodeParameter('klingWanResolution', i) as string;
 					const duration = this.getNodeParameter('duration', i) as number;
-					const waitForCompletion = this.getNodeParameter('waitForCompletion', i, true) as boolean;
+					const videoOptions = this.getNodeParameter('videoOptions', i, {}) as IDataObject;
+					const firstFrameImageUrl = String(videoOptions.firstFrameImageUrl ?? '');
+					const waitForCompletion =
+						videoOptions.waitForCompletion === undefined
+							? true
+							: Boolean(videoOptions.waitForCompletion);
 
 					const hasImage = firstFrameImageUrl.trim() !== '';
 					const endpoint = hasImage
@@ -914,15 +976,19 @@ export class GetApi implements INodeType {
 						? { prompt, img_url: firstFrameImageUrl.trim() }
 						: { prompt };
 
-					const rawResponse = await this.helpers.httpRequest({
-						method: 'POST',
-						url: `${baseUrl}${endpoint}`,
-						headers: { ...bearerHeaders, 'X-DashScope-Async': 'enable' },
-						body: { model, input, parameters: { duration, resolution } },
-						json: true,
-						returnFullResponse: true,
-						timeout: 120000,
-					});
+					const rawResponse = await this.helpers.httpRequestWithAuthentication.call(
+						this,
+						'getApi',
+						{
+							method: 'POST',
+							url: `${baseUrl}${endpoint}`,
+							headers: { ...jsonHeaders, 'X-DashScope-Async': 'enable' },
+							body: { model, input, parameters: { duration, resolution } },
+							json: true,
+							returnFullResponse: true,
+							timeout: 120000,
+						},
+					);
 					const { body, headers } = parseFullResponse(rawResponse);
 					const taskId = extractTaskId('dashscope', body);
 					const generationId = readHeaderValue(headers, 'x-getapi-generation-id') || taskId;
@@ -937,16 +1003,17 @@ export class GetApi implements INodeType {
 					let finalPayload: unknown = body;
 					let status = extractTaskStatus('dashscope', body) || 'queued';
 					if (waitForCompletion) {
-						const pollInterval = this.getNodeParameter('pollIntervalSeconds', i, 5) as number;
-						const timeoutSeconds = this.getNodeParameter('timeoutSeconds', i, 600) as number;
+						const pollInterval = Number(videoOptions.pollIntervalSeconds ?? 5);
+						const timeoutSeconds = Number(videoOptions.timeoutSeconds ?? 600);
 						const done = await pollTaskUntilComplete(
 							this,
 							'dashscope',
 							baseUrl,
-							bearerHeaders,
+							jsonHeaders,
 							taskId,
 							pollInterval,
 							timeoutSeconds,
+							i,
 						);
 						status = done.status;
 						finalPayload = done.payload;
@@ -969,23 +1036,31 @@ export class GetApi implements INodeType {
 					const resolution = this.getNodeParameter('minimaxResolution', i) as string;
 					const ratio = this.getNodeParameter('minimaxRatio', i) as string;
 					const duration = this.getNodeParameter('duration', i) as number;
-					const waitForCompletion = this.getNodeParameter('waitForCompletion', i, true) as boolean;
+					const videoOptions = this.getNodeParameter('videoOptions', i, {}) as IDataObject;
+					const waitForCompletion =
+						videoOptions.waitForCompletion === undefined
+							? true
+							: Boolean(videoOptions.waitForCompletion);
 
-					const rawResponse = await this.helpers.httpRequest({
-						method: 'POST',
-						url: `${baseUrl}/v2/video_generation`,
-						headers: bearerHeaders,
-						body: {
-							model: 'minimax/minimax-h3',
-							content: [{ type: 'text', text: prompt }],
-							resolution,
-							ratio,
-							duration,
+					const rawResponse = await this.helpers.httpRequestWithAuthentication.call(
+						this,
+						'getApi',
+						{
+							method: 'POST',
+							url: `${baseUrl}/v2/video_generation`,
+							headers: jsonHeaders,
+							body: {
+								model: 'minimax/minimax-h3',
+								content: [{ type: 'text', text: prompt }],
+								resolution,
+								ratio,
+								duration,
+							},
+							json: true,
+							returnFullResponse: true,
+							timeout: 120000,
 						},
-						json: true,
-						returnFullResponse: true,
-						timeout: 120000,
-					});
+					);
 					const { body, headers } = parseFullResponse(rawResponse);
 					const taskId = extractTaskId('minimax', body);
 					const generationId = readHeaderValue(headers, 'x-getapi-generation-id') || taskId;
@@ -1000,16 +1075,17 @@ export class GetApi implements INodeType {
 					let finalPayload: unknown = body;
 					let status = extractTaskStatus('minimax', body) || 'queued';
 					if (waitForCompletion) {
-						const pollInterval = this.getNodeParameter('pollIntervalSeconds', i, 5) as number;
-						const timeoutSeconds = this.getNodeParameter('timeoutSeconds', i, 600) as number;
+						const pollInterval = Number(videoOptions.pollIntervalSeconds ?? 5);
+						const timeoutSeconds = Number(videoOptions.timeoutSeconds ?? 600);
 						const done = await pollTaskUntilComplete(
 							this,
 							'minimax',
 							baseUrl,
-							bearerHeaders,
+							jsonHeaders,
 							taskId,
 							pollInterval,
 							timeoutSeconds,
+							i,
 						);
 						status = done.status;
 						finalPayload = done.payload;
@@ -1039,10 +1115,10 @@ export class GetApi implements INodeType {
 							: engine === 'dashscope'
 								? `${baseUrl}/api/v1/tasks/${encodeURIComponent(taskId)}`
 								: `${baseUrl}/v2/query/video_generation/${encodeURIComponent(taskId)}`;
-					const payload = await this.helpers.httpRequest({
+					const payload = await this.helpers.httpRequestWithAuthentication.call(this, 'getApi', {
 						method: 'GET',
 						url,
-						headers: bearerHeaders,
+						headers: jsonHeaders,
 						json: true,
 						timeout: 60000,
 					});
@@ -1063,10 +1139,10 @@ export class GetApi implements INodeType {
 							itemIndex: i,
 						});
 					}
-					const payload = await this.helpers.httpRequest({
+					const payload = await this.helpers.httpRequestWithAuthentication.call(this, 'getApi', {
 						method: 'GET',
 						url: `${baseUrl}/v1/generation?id=${encodeURIComponent(generationId)}`,
-						headers: bearerHeaders,
+						headers: jsonHeaders,
 						json: true,
 						timeout: 60000,
 					});
@@ -1075,10 +1151,10 @@ export class GetApi implements INodeType {
 						pairedItem: { item: i },
 					});
 				} else if (resource === 'generation' && operation === 'listModels') {
-					const payload = await this.helpers.httpRequest({
+					const payload = await this.helpers.httpRequestWithAuthentication.call(this, 'getApi', {
 						method: 'GET',
 						url: `${baseUrl}/v1/models`,
-						headers: bearerHeaders,
+						headers: jsonHeaders,
 						json: true,
 						timeout: 60000,
 					});
@@ -1102,13 +1178,9 @@ export class GetApi implements INodeType {
 					continue;
 				}
 				if (error instanceof NodeOperationError || error instanceof NodeApiError) {
-					throw error;
+					throw new NodeOperationError(this.getNode(), error, { itemIndex: i });
 				}
-				throw new NodeOperationError(
-					this.getNode(),
-					error instanceof Error ? error.message : String(error),
-					{ itemIndex: i },
-				);
+				throw new NodeApiError(this.getNode(), error as JsonObject, { itemIndex: i });
 			}
 		}
 
