@@ -1,0 +1,22 @@
+{
+	"node": "n8n-nodes-getapi.getApi",
+	"nodeVersion": "1.0",
+	"codexVersion": "1.0",
+	"categories": ["AI", "Development"],
+	"subcategories": {
+		"AI": ["Miscellaneous"]
+	},
+	"resources": {
+		"credentialDocumentation": [
+			{
+				"url": "https://getapi.pro/docs/quickstart"
+			}
+		],
+		"primaryDocumentation": [
+			{
+				"url": "https://getapi.pro/docs/quickstart"
+			}
+		]
+	},
+	"alias": ["GetAPI", "LLM", "Claude", "GPT", "Gemini", "Seedance", "Kling", "Wan", "MiniMax", "Nano Banana", "Video"]
+}
