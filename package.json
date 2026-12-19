@@ -1,7 +1,7 @@
 {
 	"name": "n8n-nodes-getapi-pro",
-	"version": "0.1.1",
-	"description": "Official n8n community node for GetAPI (getapi.pro): OpenAI/Anthropic/Gemini LLM endpoints, Nano Banana & Qwen image generation, and Seedance/Kling/Wan/MiniMax async video workflows.",
+	"version": "0.2.0",
+	"description": "Official n8n community node for GetAPI (getapi.pro): live catalog-driven LLM endpoints, Nano Banana/GPT-Image/MiniMax/Qwen image generation & editing, Seedance/Kling/Wan/HappyWan/MiniMax async video with binary chaining, TTS, ASR, and billing receipts.",
 	"keywords": [
 		"n8n-community-node-package",
 		"n8n",
@@ -13,6 +13,10 @@
 		"wan",
 		"minimax",
 		"nano-banana",
+		"gpt-image",
+		"audio",
+		"tts",
+		"transcribe",
 		"claude",
 		"openai",
 		"gemini"

@@ -18,5 +18,23 @@
 			}
 		]
 	},
-	"alias": ["GetAPI", "LLM", "Claude", "GPT", "Gemini", "Seedance", "Kling", "Wan", "MiniMax", "Nano Banana", "Video"]
+	"alias": [
+		"GetAPI",
+		"LLM",
+		"Claude",
+		"GPT",
+		"GPT Image",
+		"Gemini",
+		"Nano Banana",
+		"Seedance",
+		"Kling",
+		"Wan",
+		"HappyWan",
+		"MiniMax",
+		"Video",
+		"Audio",
+		"TTS",
+		"Speech",
+		"Transcribe"
+	]
 }
